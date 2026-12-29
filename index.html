@@ -1891,8 +1891,8 @@
             reader.onload = ev => {
                 const img = new Image();
                 img.onload = () => {
-                    // Resize & kompres logo agar ukurannya kecil dan aman untuk localStorage
-                    const maxDim = 220;
+                    // Resize & kompres logo agar ukurannya ringan untuk localStorage & Cloud Firestore
+                    const maxDim = side === 'login' ? 320 : 220;
                     let width = img.width;
                     let height = img.height;
                     if (width > maxDim || height > maxDim) {
@@ -1910,32 +1910,30 @@
                     const ctx = canvas.getContext('2d');
                     ctx.drawImage(img, 0, 0, width, height);
 
-                    const compressedDataUrl = canvas.toDataURL('image/png', 0.85);
+                    // Gunakan PNG agar transparansi terjaga, fallback ke JPEG jika perlu
+                    const compressedDataUrl = file.type === 'image/jpeg'
+                        ? canvas.toDataURL('image/jpeg', 0.8)
+                        : canvas.toDataURL('image/png', 0.85);
+
                     if (side === 'sekolah') {
                         settings.logoSekolah = compressedDataUrl;
+                    } else if (side === 'login') {
+                        settings.logoLogin = compressedDataUrl;
                     } else {
                         settings.logoPemda = compressedDataUrl;
                         settings.logo = compressedDataUrl;
                     }
-                    const label = side === 'sekolah' ? 'Logo Sekolah (Kanan)' : 'Logo Pemda (Kiri)';
+
+                    const label = side === 'sekolah' ? 'Logo Sekolah (Kanan)' : side === 'login' ? 'Logo Halaman Login' : 'Logo Pemda (Kiri)';
                     try {
                         localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
-                        populateKopForm();
-                        updatePreview();
-                        showToast(`${label} berhasil diperbarui.`);
                     } catch (err) {
-                        try {
-                            const jpegUrl = canvas.toDataURL('image/jpeg', 0.7);
-                            if (side === 'sekolah') settings.logoSekolah = jpegUrl;
-                            else { settings.logoPemda = jpegUrl; settings.logo = jpegUrl; }
-                            localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
-                            populateKopForm();
-                            updatePreview();
-                            showToast(`${label} berhasil diperbarui (mode hemat memori).`);
-                        } catch (err2) {
-                            showToast('Ukuran logo terlalu besar untuk penyimpanan browser.', 'error');
-                        }
+                        console.warn('localStorage penuh, logo disimpan di memori & Cloud Firestore:', err);
                     }
+                    if (window.fbSync) window.fbSync.saveSettings(settings);
+                    populateKopForm();
+                    updatePreview();
+                    showToast(`${label} berhasil diperbarui.`);
                 };
                 img.onerror = () => {
                     showToast('Gagal memuat file gambar logo.', 'error');
@@ -1947,16 +1945,27 @@
         function removeLogo(side = 'pemda') {
             if (side === 'sekolah') {
                 settings.logoSekolah = '';
-                document.getElementById('kop_logoSekolahInput').value = '';
+                const el = document.getElementById('kop_logoSekolahInput');
+                if (el) el.value = '';
+            } else if (side === 'login') {
+                settings.logoLogin = '';
+                const el = document.getElementById('kop_logoLoginInput');
+                if (el) el.value = '';
             } else {
                 settings.logoPemda = '';
                 settings.logo = '';
-                document.getElementById('kop_logoPemdaInput').value = '';
+                const el = document.getElementById('kop_logoPemdaInput');
+                if (el) el.value = '';
             }
-            localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
+            try {
+                localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
+            } catch (err) {
+                console.warn('localStorage penuh saat hapus logo:', err);
+            }
+            if (window.fbSync) window.fbSync.saveSettings(settings);
             populateKopForm();
             updatePreview();
-            showToast(side === 'sekolah' ? 'Logo Sekolah dihapus.' : 'Logo Pemda dihapus.', 'info');
+            showToast(side === 'sekolah' ? 'Logo Sekolah dihapus.' : side === 'login' ? 'Logo Login direset ke default.' : 'Logo Pemda dihapus.', 'info');
         }
         function saveKopRealtime() {
             settings.dinas = document.getElementById('kop_dinas').value;
