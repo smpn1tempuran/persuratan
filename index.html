@@ -1319,6 +1319,8 @@
                         for (let i = 1; i < lines.length; i++) {
                             const c = parseCSVLine(lines[i]);
                             if (!c[3]) continue;
+                            // Gabungkan seluruh sisa kolom mulai indeks 9 agar alamat yang mengandung koma tidak terpotong
+                            const fullAlamat = c.slice(9).filter(part => part !== '').join(', ');
                             imported.push({
                                 id: 'st_' + Date.now() + '_' + i,
                                 tahun_pelajaran: c[0] || '2025/2026',
@@ -1326,7 +1328,7 @@
                                 nama: c[3] || '',
                                 tempat_lahir: c[4] || '', tanggal_lahir: c[5] || '',
                                 jenis_kelamin: c[6] || 'Laki-laki',
-                                kelas: c[7] || '', nama_ortu: c[8] || '', alamat: c[9] || ''
+                                kelas: c[7] || '', nama_ortu: c[8] || '', alamat: fullAlamat
                             });
                         }
                     }
