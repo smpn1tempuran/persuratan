@@ -486,6 +486,9 @@
                         <button onclick="openModal('uploadModal')" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow cursor-pointer">
                             <i data-lucide="upload" class="w-4 h-4"></i> Import CSV / JSON
                         </button>
+                        <button onclick="openDeleteYearModal()" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i> Hapus Per Tahun
+                        </button>
                         <button onclick="openStudentModal()" class="px-3.5 py-2 rounded-xl bg-indigo-900 hover:bg-indigo-800 text-white text-xs font-semibold flex items-center gap-1.5 shadow cursor-pointer">
                             <i data-lucide="user-plus" class="w-4 h-4"></i> Tambah Siswa
                         </button>
@@ -627,24 +630,24 @@
         <footer class="no-print bg-white border-t border-slate-200 py-2 px-4 text-center flex-shrink-0">
             <p class="text-[11px] font-medium text-slate-500">
                 @rekacipta digital <span class="text-indigo-700 font-semibold">(085328218211)</span>
-            </p>
-        </footer>
-    </div>
-
-    <!-- ==================== MODAL: TAMBAH TAHUN PELAJARAN ==================== -->
-    <div id="addYearModal" class="no-print fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <!-- ==================== MODAL: HAPUS SEMUA DATA PER TAHUN ==================== -->
+    <div id="deleteYearModal" class="no-print fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
         <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden">
-            <div class="px-5 py-4 bg-indigo-950 text-white flex items-center justify-between">
-                <h3 class="font-bold text-sm">Tambah Tahun Pelajaran</h3>
-                <button onclick="closeModal('addYearModal')" class="text-indigo-300 hover:text-white cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+            <div class="px-5 py-4 bg-rose-700 text-white flex items-center justify-between">
+                <h3 class="font-bold text-sm flex items-center gap-2"><i data-lucide="alert-triangle" class="w-4 h-4"></i> Hapus Data Siswa Per Tahun</h3>
+                <button onclick="closeModal('deleteYearModal')" class="text-rose-200 hover:text-white cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
             </div>
             <div class="p-5 space-y-3">
-                <label class="block text-xs font-semibold text-slate-700">Format Tahun Pelajaran</label>
-                <input type="text" id="customYearInput" placeholder="Contoh: 2031/2032" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                <p class="text-xs text-slate-600">Pilih tahun pelajaran yang seluruh data siswanya ingin dihapus secara permanen dari lokal &amp; Cloud Firestore:</p>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Tahun Pelajaran</label>
+                    <select id="deleteYearSelect" class="w-full px-3 py-2 text-sm border border-rose-300 rounded-lg bg-white focus:ring-2 focus:ring-rose-500 focus:outline-none"></select>
+                </div>
+                <p id="deleteYearInfo" class="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5"></p>
             </div>
             <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
-                <button onclick="closeModal('addYearModal')" class="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer">Batal</button>
-                <button onclick="saveCustomYear()" class="px-4 py-1.5 text-xs font-semibold bg-indigo-900 hover:bg-indigo-800 text-white rounded-lg cursor-pointer">Simpan</button>
+                <button onclick="closeModal('deleteYearModal')" class="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer">Batal</button>
+                <button onclick="confirmDeleteByYear()" class="px-4 py-1.5 text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white rounded-lg shadow cursor-pointer">Ya, Hapus Semua</button>
             </div>
         </div>
     </div>
@@ -880,6 +883,17 @@
                 try {
                     await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'students', String(id)));
                 } catch (err) { console.warn('Cloud deleteStudent error:', err); }
+            },
+            replaceAllStudents: async (oldIds, newStudents) => {
+                if (!db || !currentUser) return;
+                try {
+                    for (const oldId of oldIds) {
+                        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'students', String(oldId)));
+                    }
+                    for (const st of newStudents) {
+                        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'students', String(st.id)), st);
+                    }
+                } catch (err) { console.warn('Cloud replaceAllStudents error:', err); }
             },
             saveHistory: async (rec) => {
                 if (!db || !currentUser || !rec?.id) return;
@@ -1266,27 +1280,70 @@
             renderDatabaseTable();
             showToast(`Data "${s.nama}" dihapus.`, 'info');
         }
-
-        function downloadCSVTemplate() {
-            const header = "tahun_pelajaran,nis,nisn,nama,tempat_lahir,tanggal_lahir,jenis_kelamin,kelas,nama_ortu,alamat";
-            const row1 = '2025/2026,24110,0083344556,"Budi Santoso",Magelang,"10 Mei 2008",Laki-laki,"XI MIPA 1","Suyanto","Jl. Merdeka No. 1, Tempuran"';
-            const row2 = '2010/2011,11022,9951122334,"Rina Marlina",Sleman,"21 Maret 1995",Perempuan,"XII IPS 2","Heri Susanto","Dusun Krajan RT 01/02, Tempuran"';
-            const csv = "\uFEFF" + [header, row1, row2].join("\n");
-            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url; a.download = 'template_database_siswa.csv'; a.click();
-            URL.revokeObjectURL(url);
-            showToast('Template CSV berhasil diunduh.');
+        function openDeleteYearModal() {
+            const sel = document.getElementById('deleteYearSelect');
+            const filterVal = document.getElementById('dbFilterYear').value || 'ALL';
+            const yearCounts = {};
+            students.forEach(s => {
+                const y = s.tahun_pelajaran || 'Tanpa Tahun';
+                yearCounts[y] = (yearCounts[y] || 0) + 1;
+            });
+            const availableYears = Object.keys(yearCounts).sort((a, b) => b.localeCompare(a));
+            if (availableYears.length === 0) {
+                showToast('Tidak ada data siswa untuk dihapus.', 'info');
+                return;
+            }
+            sel.innerHTML = availableYears.map(y => `<option value="${escapeHtml(y)}">${escapeHtml(y)} (${yearCounts[y]} siswa)</option>`).join('')
+                + `<option value="ALL">⚠️ SEMUA TAHUN PELAJARAN (${students.length} siswa)</option>`;
+            if (filterVal !== 'ALL' && yearCounts[filterVal]) {
+                sel.value = filterVal;
+            }
+            const updateInfo = () => {
+                const val = sel.value;
+                const count = val === 'ALL' ? students.length : (yearCounts[val] || 0);
+                document.getElementById('deleteYearInfo').textContent = val === 'ALL'
+                    ? `Peringatan: Seluruh ${count} data siswa dari semua tahun pelajaran akan dihapus permanen.`
+                    : `Sebanyak ${count} data siswa pada Tahun Pelajaran ${val} akan dihapus permanen.`;
+            };
+            sel.onchange = updateInfo;
+            updateInfo();
+            openModal('deleteYearModal');
+            lucide.createIcons();
         }
-
-        function parseCSVLine(line) {
+        function confirmDeleteByYear() {
+            const targetYear = document.getElementById('deleteYearSelect').value;
+            if (!targetYear) return;
+            const toDelete = targetYear === 'ALL'
+                ? [...students]
+                : students.filter(s => (s.tahun_pelajaran || 'Tanpa Tahun') === targetYear);
+            if (toDelete.length === 0) {
+                closeModal('deleteYearModal');
+                showToast('Tidak ada data siswa pada tahun pelajaran tersebut.', 'info');
+                return;
+            }
+            students = targetYear === 'ALL'
+                ? []
+                : students.filter(s => (s.tahun_pelajaran || 'Tanpa Tahun') !== targetYear);
+            saveDatabase();
+            if (window.fbSync) {
+                toDelete.forEach(s => window.fbSync.deleteStudent(s.id));
+            }
+            renderDatabaseTable();
+            closeModal('deleteYearModal');
+            showToast(
+                targetYear === 'ALL'
+                    ? `${toDelete.length} data siswa dari semua tahun pelajaran berhasil dihapus.`
+                    : `${toDelete.length} data siswa tahun ${targetYear} berhasil dihapus.`,
+                'info'
+            );
+        }
+        function parseCSVLine(line, sep = ',') {
             const result = [];
             let cur = '', inQ = false;
             for (let i = 0; i < line.length; i++) {
                 const c = line[i];
                 if (c === '"') { if (inQ && line[i+1] === '"') { cur += '"'; i++; } else inQ = !inQ; }
-                else if ((c === ',' || c === ';') && !inQ) { result.push(cur.trim()); cur = ''; }
+                else if (c === sep && !inQ) { result.push(cur.trim()); cur = ''; }
                 else cur += c;
             }
             result.push(cur.trim());
@@ -1315,12 +1372,20 @@
                             kelas: item.kelas || '', nama_ortu: item.nama_ortu || '', alamat: item.alamat || ''
                         })).filter(x => x.nama);
                     } else {
-                        const lines = txt.replace(/\r/g, '').split('\n').filter(l => l.trim() !== '');
+                        const lines = txt.replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n').filter(l => l.trim() !== '');
+                        if (lines.length < 2) throw new Error('File CSV kosong atau tidak memiliki baris data.');
+                        // Deteksi pemisah otomatis (titik koma vs koma) dari baris header
+                        const headerLine = lines[0];
+                        const sep = (headerLine.split(';').length > headerLine.split(',').length) ? ';' : ',';
+                        const headers = parseCSVLine(headerLine, sep).map(h => h.toLowerCase().trim());
+                        const idxAlamat = headers.findIndex(h => h.includes('alamat'));
+                        const alamatStart = idxAlamat >= 0 ? idxAlamat : 9;
+
                         for (let i = 1; i < lines.length; i++) {
-                            const c = parseCSVLine(lines[i]);
+                            const c = parseCSVLine(lines[i], sep);
                             if (!c[3]) continue;
-                            // Gabungkan seluruh sisa kolom mulai indeks 9 agar alamat yang mengandung koma tidak terpotong
-                            const fullAlamat = c.slice(9).filter(part => part !== '').join(', ');
+                            // Gabungkan seluruh sisa kolom dari kolom alamat hingga akhir baris
+                            const fullAlamat = c.slice(alamatStart).map(p => p.replace(/^"|"$/g, '').trim()).filter(p => p !== '').join(', ');
                             imported.push({
                                 id: 'st_' + Date.now() + '_' + i,
                                 tahun_pelajaran: c[0] || '2025/2026',
@@ -1333,9 +1398,16 @@
                         }
                     }
                     if (imported.length === 0) throw new Error('Tidak ada data valid ditemukan.');
+                    const oldIds = students.map(s => s.id);
                     students = mode === 'replace' ? imported : [...imported, ...students];
                     saveDatabase();
-                    if (window.fbSync) imported.forEach(s => window.fbSync.saveStudent(s));
+                    if (window.fbSync) {
+                        if (mode === 'replace' && typeof window.fbSync.replaceAllStudents === 'function') {
+                            window.fbSync.replaceAllStudents(oldIds, imported);
+                        } else {
+                            imported.forEach(s => window.fbSync.saveStudent(s));
+                        }
+                    }
                     renderDatabaseTable();
                     closeModal('uploadModal');
                     document.getElementById('dbFileInput').value = '';
