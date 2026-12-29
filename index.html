@@ -126,8 +126,8 @@
     <div id="loginOverlay" class="no-print fixed inset-0 z-50 bg-gradient-to-br from-indigo-950 via-slate-900 to-indigo-900 flex items-center justify-center p-4">
         <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-white/10">
             <div class="bg-indigo-950 px-6 py-7 text-center text-white relative">
-                <div class="w-14 h-14 mx-auto rounded-2xl bg-indigo-800/80 border border-indigo-600/50 flex items-center justify-center mb-3 shadow-inner">
-                    <i data-lucide="shield-lock" class="w-7 h-7 text-amber-300"></i>
+                <div class="w-16 h-16 mx-auto bg-indigo-900/90 border border-indigo-700/60 rounded-2xl flex items-center justify-center mb-4 shadow-lg">
+                    <i data-lucide="shield-check" class="w-8 h-8 text-amber-400"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight">Aplikasi Persuratan Sekolah</h1>
                 <p class="text-xs text-indigo-200 mt-1">Akses Khusus Administrator</p>
@@ -219,6 +219,10 @@
 
                 <!-- Tombol Aksi Kanan -->
                 <div class="flex items-center gap-2">
+                    <div id="syncStatusBadge" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-semibold" title="Status Sinkronisasi Realtime Database">
+                        <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                        <span id="syncText">Menghubungkan...</span>
+                    </div>
                     <button onclick="window.print()" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow transition cursor-pointer">
                         <i data-lucide="printer" class="w-3.5 h-3.5"></i> Cetak / PDF
                     </button>
@@ -748,6 +752,151 @@
     <!-- TOAST CONTAINER -->
     <div id="toastContainer" class="no-print fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
+    <!-- FIREBASE MODULAR SDK (REALTIME DATABASE / FIRESTORE) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, deleteDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'persuratan-sekolah';
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+
+        function setSyncBadge(state, text) {
+            const badge = document.getElementById('syncStatusBadge');
+            const dot = document.getElementById('syncDot');
+            const txt = document.getElementById('syncText');
+            if (!badge || !dot || !txt) return;
+            badge.classList.remove('hidden', 'bg-amber-500/20', 'border-amber-400/40', 'text-amber-200', 'bg-emerald-500/20', 'border-emerald-400/40', 'text-emerald-200', 'bg-rose-500/20', 'border-rose-400/40', 'text-rose-200');
+            dot.classList.remove('bg-amber-400', 'bg-emerald-400', 'bg-rose-400', 'animate-pulse');
+            if (state === 'online') {
+                badge.classList.add('bg-emerald-500/20', 'border-emerald-400/40', 'text-emerald-200');
+                dot.classList.add('bg-emerald-400');
+            } else if (state === 'error') {
+                badge.classList.add('bg-rose-500/20', 'border-rose-400/40', 'text-rose-200');
+                dot.classList.add('bg-rose-400');
+            } else {
+                badge.classList.add('bg-amber-500/20', 'border-amber-400/40', 'text-amber-200');
+                dot.classList.add('bg-amber-400', 'animate-pulse');
+            }
+            txt.textContent = text;
+        }
+
+        async function initFirebaseRealtime() {
+            if (typeof __firebase_config === 'undefined') {
+                setSyncBadge('error', 'Mode Lokal');
+                return;
+            }
+            try {
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                // RULE 3: Autentikasi terlebih dahulu sebelum query Firestore
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                    currentUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
+
+                if (!currentUser) {
+                    setSyncBadge('error', 'Auth Gagal');
+                    return;
+                }
+
+                setSyncBadge('online', 'Cloud Realtime');
+                startRealtimeListeners();
+            } catch (err) {
+                console.error('Firebase init error:', err);
+                setSyncBadge('error', 'Mode Lokal');
+            }
+        }
+
+        function startRealtimeListeners() {
+            if (!db || !currentUser) return;
+
+            // 1. Realtime Listener: Database Siswa (RULE 1: Path publik strict, RULE 2: Tanpa query kompleks)
+            const studentsCol = collection(db, 'artifacts', appId, 'public', 'data', 'students');
+            onSnapshot(studentsCol, (snapshot) => {
+                const cloudStudents = [];
+                snapshot.forEach((docSnap) => {
+                    cloudStudents.push({ id: docSnap.id, ...docSnap.data() });
+                });
+                if (cloudStudents.length > 0 && typeof window.applyCloudStudents === 'function') {
+                    window.applyCloudStudents(cloudStudents);
+                }
+            }, (err) => {
+                console.error('Listener students error:', err);
+            });
+
+            // 2. Realtime Listener: Riwayat Surat
+            const historyCol = collection(db, 'artifacts', appId, 'public', 'data', 'history');
+            onSnapshot(historyCol, (snapshot) => {
+                const cloudHistory = [];
+                snapshot.forEach((docSnap) => {
+                    cloudHistory.push({ id: docSnap.id, ...docSnap.data() });
+                });
+                // Urutkan di memori JS (RULE 2)
+                cloudHistory.sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+                if (typeof window.applyCloudHistory === 'function') {
+                    window.applyCloudHistory(cloudHistory);
+                }
+            }, (err) => {
+                console.error('Listener history error:', err);
+            });
+
+            // 3. Realtime Listener: Pengaturan Kop & Pejabat
+            const settingsDoc = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'settings');
+            onSnapshot(settingsDoc, (docSnap) => {
+                if (docSnap.exists() && typeof window.applyCloudSettings === 'function') {
+                    window.applyCloudSettings(docSnap.data());
+                }
+            }, (err) => {
+                console.error('Listener settings error:', err);
+            });
+        }
+
+        // Ekspos helper Cloud Sync ke script utama
+        window.fbSync = {
+            saveStudent: async (student) => {
+                if (!db || !currentUser || !student?.id) return;
+                try {
+                    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'students', String(student.id)), student);
+                } catch (err) { console.warn('Cloud saveStudent error:', err); }
+            },
+            deleteStudent: async (id) => {
+                if (!db || !currentUser || !id) return;
+                try {
+                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'students', String(id)));
+                } catch (err) { console.warn('Cloud deleteStudent error:', err); }
+            },
+            saveHistory: async (rec) => {
+                if (!db || !currentUser || !rec?.id) return;
+                try {
+                    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'history', String(rec.id)), rec);
+                } catch (err) { console.warn('Cloud saveHistory error:', err); }
+            },
+            deleteHistory: async (id) => {
+                if (!db || !currentUser || !id) return;
+                try {
+                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'history', String(id)));
+                } catch (err) { console.warn('Cloud deleteHistory error:', err); }
+            },
+            saveSettings: async (obj) => {
+                if (!db || !currentUser) return;
+                try {
+                    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'config', 'settings'), obj);
+                } catch (err) { console.warn('Cloud saveSettings error:', err); }
+            }
+        };
+
+        initFirebaseRealtime();
+    </script>
+
     <script>
         // ============================================================
         // KONSTANTA & KUNCI PENYIMPANAN
@@ -770,6 +919,7 @@
             nip: "19720512 199802 1 003",
             logoPemda: "",
             logoSekolah: "",
+            logoLogin: "",
             logo: ""
         };
 
@@ -1092,6 +1242,7 @@
                 showToast(`Data "${nama}" ditambahkan.`);
             }
             saveDatabase();
+            if (window.fbSync) window.fbSync.saveStudent(obj);
             renderDatabaseTable();
             closeModal('studentModal');
         }
@@ -1100,6 +1251,7 @@
             if (!s) return;
             students = students.filter(x => x.id !== id);
             saveDatabase();
+            if (window.fbSync) window.fbSync.deleteStudent(id);
             renderDatabaseTable();
             showToast(`Data "${s.nama}" dihapus.`, 'info');
         }
@@ -1170,6 +1322,7 @@
                     if (imported.length === 0) throw new Error('Tidak ada data valid ditemukan.');
                     students = mode === 'replace' ? imported : [...imported, ...students];
                     saveDatabase();
+                    if (window.fbSync) imported.forEach(s => window.fbSync.saveStudent(s));
                     renderDatabaseTable();
                     closeModal('uploadModal');
                     document.getElementById('dbFileInput').value = '';
@@ -1471,6 +1624,7 @@
             };
             const h = getHistory(); h.unshift(rec);
             localStorage.setItem(LS_HISTORY, JSON.stringify(h));
+            if (window.fbSync) window.fbSync.saveHistory(rec);
             updateBadges(); renderHistoryList();
             showToast(`Surat "${nama}" berhasil disimpan ke riwayat.`);
         }
@@ -1528,6 +1682,7 @@
         }
         function deleteHistoryItem(id) {
             localStorage.setItem(LS_HISTORY, JSON.stringify(getHistory().filter(x => x.id !== id)));
+            if (window.fbSync) window.fbSync.deleteHistory(id);
             updateBadges(); renderHistoryList();
         }
         function clearAllHistory() {
@@ -1563,6 +1718,86 @@
             const phS = document.getElementById('kopLogoSekolahPlaceholder');
             if (sekolahSrc) { pvS.src = sekolahSrc; pvS.classList.remove('hidden'); phS.classList.add('hidden'); }
             else { pvS.classList.add('hidden'); phS.classList.remove('hidden'); }
+        }
+        function handleLogoUpload(e, side = 'pemda') {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = ev => {
+                const img = new Image();
+                img.onload = () => {
+                    // Resize & kompres logo agar ukurannya kecil dan aman untuk localStorage
+                    const maxDim = side === 'login' ? 320 : 220;
+                    let width = img.width;
+                    let height = img.height;
+                    if (width > maxDim || height > maxDim) {
+                        if (width > height) {
+                            height = Math.round((height * maxDim) / width);
+                            width = maxDim;
+                        } else {
+                            width = Math.round((width * maxDim) / height);
+                            height = maxDim;
+                        }
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+
+                    const compressedDataUrl = canvas.toDataURL('image/png', 0.85);
+                    if (side === 'sekolah') {
+                        settings.logoSekolah = compressedDataUrl;
+                    } else if (side === 'login') {
+                        settings.logoLogin = compressedDataUrl;
+                    } else {
+                        settings.logoPemda = compressedDataUrl;
+                        settings.logo = compressedDataUrl;
+                    }
+                    const label = side === 'sekolah' ? 'Logo Sekolah (Kanan)' : side === 'login' ? 'Logo Halaman Login' : 'Logo Pemda (Kiri)';
+                    try {
+                        localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
+                        populateKopForm();
+                        updatePreview();
+                        showToast(`${label} berhasil diperbarui.`);
+                    } catch (err) {
+                        try {
+                            const jpegUrl = canvas.toDataURL('image/jpeg', 0.7);
+                            if (side === 'sekolah') settings.logoSekolah = jpegUrl;
+                            else if (side === 'login') settings.logoLogin = jpegUrl;
+                            else { settings.logoPemda = jpegUrl; settings.logo = jpegUrl; }
+                            localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
+                            populateKopForm();
+                            updatePreview();
+                            showToast(`${label} berhasil diperbarui (mode hemat memori).`);
+                        } catch (err2) {
+                            showToast('Ukuran logo terlalu besar untuk penyimpanan browser.', 'error');
+                        }
+                    }
+                };
+                img.onerror = () => {
+                    showToast('Gagal memuat file gambar logo.', 'error');
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+        function removeLogo(side = 'pemda') {
+            if (side === 'sekolah') {
+                settings.logoSekolah = '';
+                document.getElementById('kop_logoSekolahInput').value = '';
+            } else if (side === 'login') {
+                settings.logoLogin = '';
+                document.getElementById('kop_logoLoginInput').value = '';
+            } else {
+                settings.logoPemda = '';
+                settings.logo = '';
+                document.getElementById('kop_logoPemdaInput').value = '';
+            }
+            localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
+            populateKopForm();
+            updatePreview();
+            showToast(side === 'sekolah' ? 'Logo Sekolah dihapus.' : side === 'login' ? 'Logo Login direset ke default.' : 'Logo Pemda dihapus.', 'info');
         }
         function handleLogoUpload(e, side = 'pemda') {
             const file = e.target.files[0];
@@ -1652,8 +1887,28 @@
             } catch (err) {
                 console.warn('Gagal menyimpan pengaturan kop:', err);
             }
+            if (window.fbSync) window.fbSync.saveSettings(settings);
             updatePreview();
         }
+
+        // Callback Penerima Update Realtime dari Cloud
+        window.applyCloudStudents = function(cloudStudents) {
+            students = cloudStudents;
+            updateBadges();
+            populateYearDropdowns();
+            renderDatabaseTable();
+        };
+        window.applyCloudHistory = function(cloudHistory) {
+            try { localStorage.setItem(LS_HISTORY, JSON.stringify(cloudHistory)); } catch {}
+            updateBadges();
+            renderHistoryList();
+        };
+        window.applyCloudSettings = function(cloudSettings) {
+            settings = { ...DEFAULT_SETTINGS, ...cloudSettings };
+            try { localStorage.setItem(LS_SETTINGS, JSON.stringify(settings)); } catch {}
+            populateKopForm();
+            updatePreview();
+        };
     </script>
 </body>
 </html>
