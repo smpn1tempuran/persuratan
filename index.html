@@ -1158,7 +1158,11 @@
             } catch { students = [...DEMO_STUDENTS]; }
         }
         function saveDatabase() {
-            localStorage.setItem(LS_STUDENTS, JSON.stringify(students));
+            try {
+                localStorage.setItem(LS_STUDENTS, JSON.stringify(students));
+            } catch (err) {
+                console.warn('localStorage penuh, data siswa disimpan di memori & Cloud Firestore:', err);
+            }
             updateBadges();
             populateYearDropdowns();
         }
