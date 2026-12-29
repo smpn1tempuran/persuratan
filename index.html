@@ -784,12 +784,19 @@
         }
 
         async function initFirebaseRealtime() {
-            if (typeof __firebase_config === 'undefined') {
-                setSyncBadge('error', 'Mode Lokal');
-                return;
-            }
+            const defaultFirebaseConfig = {
+                apiKey: "AIzaSyB40MjMh9sxbfl0SBjoVAlux475BKu1-Rk",
+                authDomain: "persuratan-smpn1tempuran.firebaseapp.com",
+                projectId: "persuratan-smpn1tempuran",
+                storageBucket: "persuratan-smpn1tempuran.firebasestorage.app",
+                messagingSenderId: "555355597369",
+                appId: "1:555355597369:web:461d128df216ece14a3be8",
+                measurementId: "G-3HPS7YP3L8"
+            };
             try {
-                const firebaseConfig = JSON.parse(__firebase_config);
+                const firebaseConfig = (typeof __firebase_config !== 'undefined')
+                    ? JSON.parse(__firebase_config)
+                    : defaultFirebaseConfig;
                 const app = initializeApp(firebaseConfig);
                 db = getFirestore(app);
                 auth = getAuth(app);
